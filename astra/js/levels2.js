@@ -196,7 +196,7 @@ LEVELS.push({ name: '유리 수호자', env: ARENA_ENV, async run(lv) {
 } });
 
 /* ===== 9장: 거울의 주인 (최종 보스) ===== */
-LEVELS.push({ name: '거울의 주인', env: ARENA_ENV, async run(lv) {
+LEVELS.push({ name: '거울의 주인', staff: true, env: ARENA_ENV, async run(lv) {
   music('mystery'); buildArchive(lv);
   // 거대한 거울
   const mir = new THREE.Group(); mir.position.set(0, 0, -19); lv.world.add(mir);
@@ -291,7 +291,7 @@ LEVELS.push({ name: '거울의 주인', env: ARENA_ENV, async run(lv) {
 } });
 
 /* ===== 10장: 새벽 (결말) ===== */
-LEVELS.push({ name: '새벽의 안뜰', env: { bg: 0x4a6ac8, fog: 0xffc8a0, fogD: 0.008, hemi: 1.0, skyC: 0xfff0e0, gndC: 0x6a6a5a, sunC: 0xffd8a0, sunI: 1.3, sunP: [22, 20, -8], exp: 1.15 }, async run(lv) {
+LEVELS.push({ name: '새벽의 안뜰', staff: true, env: { bg: 0x4a6ac8, fog: 0xffc8a0, fogD: 0.008, hemi: 1.0, skyC: 0xfff0e0, gndC: 0x6a6a5a, sunC: 0xffd8a0, sunI: 1.3, sunP: [22, 20, -8], exp: 1.15 }, async run(lv) {
   music('calm'); buildCourt(lv, 'dawn');
   let st = castChar('sera'); st.position.set(-3.5, 0, 6.5); st.rotation.y = 2.6; st.userData.armR.rotation.x = -1.3; const cmat = crystalize(st); lv.world.add(st); const scol = { x: -3.5, z: 6.5, r: 0.6 }; lv.colliders.push(scol);
   const orb = addNPC(lv, 'orbel', -6, 8.5, 2.3, async () => { await say('오르벨 교장', '녹스는 오래전 이 학교의 학생이었단다. 잊히는 게 두려워 거울에 자신을 가뒀지. 너는 다른 길을 택했구나.'); });
@@ -322,10 +322,10 @@ LEVELS.push({ name: '새벽의 안뜰', env: { bg: 0x4a6ac8, fog: 0xffc8a0, fogD
     if (P.firing && P.aim.y > 7 && Math.random() < dt * 5) boomAt(P.aim.clone()); });
   await camTo(0, 3, 22, 0, 14, -27, 3.5);
   $('cardh').textContent = '끝'; $('cardp').textContent = '아스트라 마법학교 · 거울 조각의 속삭임'; $('card').style.opacity = 1; await wait(4.5); $('card').style.opacity = 0; await wait(0.8);
-  cineOff(); G.ctl = true; try { localStorage.setItem('astra_ch', '0'); } catch (e) {}
+  cineOff(); G.ctl = true; try { localStorage.setItem((window.SAVE_KEY || 'astra_ch'), '0'); } catch (e) {}
   objective('자유 시간', '하늘에 광선을 쏘면 불꽃이 터져요 · 성문에서 E로 처음 화면');
   let back = false; addInteract(lv, new V3(0, 0, -23), 3, '처음 화면으로', async () => { back = true; });
   await until(() => back); await fade(1); G.running = false; $('title').hidden = false; $('bars').hidden = true; objective(''); $('cross').hidden = true; $('prompt').hidden = true; $('help').hidden = true; if (document.exitPointerLock) document.exitPointerLock();
   music('calm'); $('fade').style.opacity = 0.35; await new Promise(() => {});
 } });
-boot();
+if (!window.BATTLE_MODE) boot();

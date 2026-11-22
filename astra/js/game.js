@@ -383,9 +383,9 @@ async function startLevel(i) {
   clearParticles(); PB.off(); beamSound(false); bossBar(null); objective(''); $('clash').hidden = true; $('prompt').hidden = true; $('card').style.opacity = 0;
   if (i >= LEVELS.length) i = 0;
   Object.assign(G, { hp: 100, mp: 100, ctl: true, cine: null, talking: false, canFire: true, canShield: true, canJump: true, beamMode: 'cast', busy: false, dead: false, lookOnly: false, idx: i, shake: 0 });
-  G.staff = i >= 8; G.clash = null; G.beamPow = G.staff ? 1.8 : 1; PB.setColor(G.staff ? 0xffd76a : 0x7fd0ff);
+  G.staff = !!LEVELS[i].staff; G.clash = null; G.beamPow = G.staff ? 1.8 : 1; PB.setColor(G.staff ? 0xffd76a : 0x7fd0ff);
   P.vy = 0; P.dashT = 0; P.inv = 0; P.firing = false; P.pitch = -0.05; P.char.visible = true; P.char.rotation.set(0, 0, 0);
-  try { localStorage.setItem('astra_ch', String(i)); } catch (e) {}
+  try { localStorage.setItem((window.SAVE_KEY || 'astra_ch'), String(i)); } catch (e) {}
   $('bars').hidden = false; $('help').hidden = isTouch;
   L = newLevel(LEVELS[i].env || {});
   LEVELS[i].run(L).then(() => { if (id === G.runId) startLevel(i + 1); }).catch(e => console.error('level error', e));
@@ -410,7 +410,7 @@ function boot() {
   $('keys').innerHTML = isTouch ? '' : '주문 선택 1·2·3 · 이동 WASD · 조준 마우스 · 시전 좌클릭 · 방패 우클릭 또는 Q<br>회피 Shift · 점프 Space · 대화 E · 음소거 M';
   const go = i => { audioInit(); $('title').hidden = true; G.running = true; tryLock(); startLevel(i); };
   $('bstart').onclick = () => go(0);
-  let saved = 0; try { saved = +localStorage.getItem('astra_ch') || 0; } catch (e) {}
+  let saved = 0; try { saved = +localStorage.getItem((window.SAVE_KEY || 'astra_ch')) || 0; } catch (e) {}
   if (saved > 0 && saved < LEVELS.length) { $('bcont').hidden = false; $('bcont').textContent = `이어하기 · ${LEVELS[saved].name}`; $('bcont').onclick = () => go(saved); }
   LEVELS.forEach((l, i) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = `${i + 1}. ${l.name}`; b.onclick = () => go(i); $('chap').appendChild(b); });
   // 타이틀 뒤 배경
