@@ -316,7 +316,7 @@ body:has(.playerbar) .toast{bottom:calc(var(--bar) + 18px + env(safe-area-inset-
 var $ = function(s){ return document.querySelector(s); };
 
 var HOSTS = [
-  {key:"cdn",    name:"인터넷 연결 확인 (cdnjs)",       url:"https://cdnjs.cloudflare.com/favicon.ico", base:true},
+  {key:"cdn",    name:"cdnjs (태그 읽기용 라이브러리)",  url:"https://cdnjs.cloudflare.com/favicon.ico"},
   {key:"yt",     name:"유튜브 (youtube.com)",           url:"https://www.youtube.com/favicon.ico"},
   {key:"ytimg",  name:"유튜브 썸네일 (ytimg.com)",       url:"https://i.ytimg.com/favicon.ico"},
   {key:"ytm",    name:"유튜브 뮤직",                     url:"https://music.youtube.com/favicon.ico"},
@@ -384,7 +384,9 @@ $("#run").addEventListener("click", function(){
 function verdict(){
   var v = $("#verdict"), h = v.querySelector("h2"), p = v.querySelector("p");
   v.className = "verdict";
-  if(results.cdn !== "up"){
+  /* 한 곳이 막힌 걸로 인터넷 전체를 판정하지 않는다. 전부 막혔을 때만. */
+  var anyUp = Object.keys(results).some(function(k){ return results[k] === "up"; });
+  if(!anyUp){
     v.classList.add("bad");
     h.textContent = "인터넷 자체가 막혀 있어요";
     p.textContent = "가장 기본적인 연결도 되지 않습니다. 네트워크에 연결되어 있는지, 로그인이 필요한 와이파이는 아닌지 확인해 주세요. 이 상태에서도 ‘내 음악 파일’ 페이지는 동작합니다.";
