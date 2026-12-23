@@ -52,53 +52,45 @@ const wx=x=>(x-VW/2)/S+cam.x, wy=y=>(y-VH*.76)/S+cam.y;
    y는 아래로 증가. base=언 땅, dep=쌓인 눈 두께, top=눈 표면 */
 const base=new Float32Array(N),dep=new Float32Array(N),top=new Float32Array(N),occ=new Uint8Array(N);
 for(let i=0;i<N;i++){
-  const x=i*DX; let h=0;
-  if(x>1550&&x<2420) h=310*smooth((x-1550)/870);
-  else if(x>=2420&&x<3120) h=310*(1-smooth((x-2420)/700));
-  if(x>640) h+=9*Math.sin(x*.011)*smooth(clamp((x-640)/200,0,1))+5*Math.sin(x*.027);
+  const x=i*DX,h=7*Math.sin(x*.0062)+4*Math.sin(x*.0131+1);   // 산 없이 잔잔한 굴곡만
   base[i]=-h;
 }
-const freshSnow=()=>{for(let i=0;i<N;i++)dep[i]=58+10*Math.sin(i*.03)+6*Math.sin(i*.081+1);};
-const surf=()=>{for(let i=0;i<N;i++){let s=0;for(let k=-2;k<=2;k++){const j=clamp(i+k,0,N-1);s+=base[j]-dep[j];}top[i]=s/5;}};
+const freshSnow=()=>{for(let i=0;i<N;i++)dep[i]=62;};
+/* 표면은 목표 높이로 천천히 따라감: 갑자기 솟거나 꺼지지 않게 */
+const surf=(k=1)=>{for(let i=0;i<N;i++){let s=0;for(let q=-2;q<=2;q++){const j=clamp(i+q,0,N-1);s+=base[j]-dep[j];}top[i]+=(s/5-top[i])*k;}};
 const topAt=x=>{const f=clamp(x/DX,0,N-1.001),i=f|0;return lerp(top[i],top[i+1],f-i);};
 const depAt=x=>dep[clamp(Math.round(x/DX),0,N-1)];
 const addSnow=(x,area,w=3)=>{const c=Math.round(x/DX);for(let k=-w;k<=w;k++){const i=c+k;if(i>=0&&i<N)dep[i]+=area/DX/(2*w+1);}};
-function relax(){                         // 안식각보다 가파르면 무너져 내림
-  const m=DX*.84;
-  for(let p=0;p<3;p++){
-    const f=p&1;
-    for(let q=0;q<N-1;q++){
-      const i=f?N-2-q:q, d=(base[i+1]-dep[i+1])-(base[i]-dep[i]);
-      if(d>m){const v=Math.min(dep[i],(d-m)*.45);dep[i]-=v;dep[i+1]+=v;}
-      else if(d<-m){const v=Math.min(dep[i+1],(-d-m)*.45);dep[i+1]-=v;dep[i]+=v;}
-    }
+const tmp=new Float32Array(N);
+function relax(){                         // 두꺼운 곳에서 얇은 곳으로 부드럽게 퍼짐(양은 보존)
+  for(let p=0;p<8;p++){
+    for(let i=0;i<N;i++)tmp[i]=dep[i]+.42*((dep[i?i-1:0])+(dep[i<N-1?i+1:i])-2*dep[i]);
+    dep.set(tmp);
   }
 }
 /* 눈밭에서 area만큼 퍼 옴. 실제로 퍼낸 양 반환 */
 function scoop(x,half,area,keep=5){
   const a=clamp((x-half)/DX|0,0,N-1),b=clamp((x+half)/DX|0,0,N-1);let ws=0,got=0;
-  for(let i=a;i<=b;i++){const u=(i*DX-x)/half;ws+=Math.max(0,1-u*u);}
-  if(ws)for(let i=a;i<=b;i++){const u=(i*DX-x)/half,v=Math.min(Math.max(0,dep[i]-keep),area/DX*Math.max(0,1-u*u)/ws);dep[i]-=v;got+=v*DX;}
+  for(let i=a;i<=b;i++){const u=(i*DX-x)/half;ws+=Math.max(0,1-u*u)**2;}
+  if(ws)for(let i=a;i<=b;i++){const u=(i*DX-x)/half,v=Math.min(Math.max(0,dep[i]-keep),area/DX*Math.max(0,1-u*u)**2/ws);dep[i]-=v;got+=v*DX;}
   return got;
 }
-function crater(x,r,amt){                 // 충격으로 눌리고 가장자리로 밀려남
-  const a=clamp((x-r*1.9)/DX|0,0,N-1),b=clamp((x+r*1.9)/DX|0,0,N-1);let out=0,n=0;
-  for(let i=a;i<=b;i++){const u=Math.abs(i*DX-x)/r;if(u<1){const v=Math.min(dep[i]*.7,amt*(1-u*u));dep[i]-=v;out+=v;}else n++;}
-  if(n)for(let i=a;i<=b;i++)if(Math.abs(i*DX-x)>=r)dep[i]+=out*.75/n;
+function crater(x,r,amt){                 // 충격 자국: 넓고 얕게 눌릴 뿐, 가장자리가 솟지 않음
+  const w=r*1.5+20,a=clamp((x-w)/DX|0,0,N-1),b=clamp((x+w)/DX|0,0,N-1);amt=Math.min(amt,14);
+  for(let i=a;i<=b;i++){const u=(i*DX-x)/w;dep[i]-=Math.min(dep[i]*.3,amt*Math.max(0,1-u*u)**2);}
 }
+
 /* ───────── 물체 ───────── */
 let bodies=[],bonds=[],men=[],pairs=new Map(),events=[],parts=[],debris=[],gusts=[],proj=[],splats=[],nid=1;
 let weather=0,sun=0,storm=0,war=0;
 function setR(b,r){b.r=r;b.m=Math.pow(r,2.2);b.im=1/b.m;b.ii=1/(.4*b.m*r*r);}
 function ball(x,y,r,o){
-  const b={id:nid++,x,y,vx:0,vy:0,a:rnd(6.28),w:0,t:rnd(3)|0,cap:0,capA:0,settle:0,touch:0,gr:{jn:0,jt:0,on:0},roll:0,born:T,ghost:0,crush:0,stuck:[],lumps:[],lay:0,loose:0,still:0};
+  const b={id:nid++,x,y,vx:0,vy:0,a:rnd(6.28),w:0,t:rnd(3)|0,cap:0,capA:0,settle:0,touch:0,gr:{jn:0,jt:0,on:0},roll:0,born:T,ghost:0,crush:0,stuck:[],still:0};
   setR(b,r);b.capA=b.a;Object.assign(b,o);bodies.push(b);return b;
 }
 const BIG=34;                              // 이보다 크면 깨지지 않고 눌리며 가루만 떨어짐
 const TH=b=>b.fragile?200:640+b.r*2.2;     // 부서지는 속도
 const linked=(a,b)=>bonds.some(q=>(q.a===a&&q.b===b)||(q.a===b&&q.b===a));
-/* 표면에 새로 붙은 눈 뭉치. 처음엔 울퉁불퉁 튀어나왔다가 다져지며 묻힘 */
-function lump(b,world,size){b.lumps.push({g:world-b.a,s:size,t:T,k:rnd(6.28)});if(b.lumps.length>36)b.lumps.shift();}
 function bond(a,b){                        // 눈끼리 얼어붙음(소결)
   const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,k=a.r/(a.r+b.r),px=a.x+dx*k,py=a.y+dy*k;
   const loc=(o)=>{const c=Math.cos(-o.a),s=Math.sin(-o.a),x=px-o.x,y=py-o.y;return[x*c-y*s,x*s+y*c];};
@@ -244,9 +236,8 @@ function afterStep(dt,heldSet){
     if(b.still>.6){b.by=0;b.fragile=0;if(sp<5){b.vx*=.9;b.vy*=.95;b.w*=.85;}}
     if(b.touch)b.tough&&(b.toughT=(b.toughT||0)+dt);
     if(b.roll>1&&b.gr.on&&!(b.man&&b.settle>.5)){
-      const d=Math.min(b.roll,60),x=b.x-b.gr.jt*0,half=b.r*.3+5,mean=depAt(x);
-      if(mean>7&&b.r<MAXR&&sun<.6){const th=Math.min(mean*.4,.07*b.r+3.5),got=scoop(x,half,th*d,4);setR(b,Math.min(MAXR,Math.cbrt(b.r**3+got*b.r*1.9)));b.lay+=got>0?d:0;const gap=b.r*.2+2;
-        while(b.lay>gap){b.lay-=gap;for(let i=0;i<2;i++)lump(b,1.57+rnd(-.3,.3)+Math.sign(b.w)*.35,b.r*rnd(.09,.2)+2);if(rnd()<.35)powder(x-Math.sign(b.vx)*b.r*.5,topAt(x)-2,2,35,1,1.8+b.r*.012);}}
+      const d=Math.min(b.roll,60),x=b.x-b.gr.jt*0,half=b.r*1.3+40,mean=depAt(x);
+      if(mean>7&&b.r<MAXR&&sun<.6){const th=Math.min(mean*.4,.07*b.r+3.5),got=scoop(x,half,th*d,4);setR(b,Math.min(MAXR,Math.cbrt(b.r**3+got*b.r*1.9)));if(rnd()<d*.05)powder(x,topAt(x),1+(b.r/40|0),70,1,2.4,-b.vx*.1,-40);}
     }
     if(b.roll>0){rollSnd=Math.max(rollSnd,Math.min(1,b.roll/14)*clamp(b.r/70,.25,1));b.roll=0;}
     if(b.cap>2&&Math.abs(b.a-b.capA)>.35){powder(b.x,b.y-b.r,b.cap*1.2,50,b.cap*b.r*.5,2.6);b.cap=0;}
@@ -359,13 +350,13 @@ function world(dt){
   const rate=snowRate()*dt;
   for(let i=0;i<N;i++){
     const x=i*DX;if(sun>.3)dep[i]=Math.max(Math.min(dep[i],7),dep[i]-sun*dt*(.5+dep[i]*.035));
-    else if(!occ[i])dep[i]+=rate*Math.max(0,1-dep[i]/150)*(1+.5*Math.sin(x*.013+T*.05));
-    if(storm>.1&&i>0&&i<N-1){const e=(top[i-1]+top[i+1])/2-top[i]+(top[i+1]-top[i])*.03;if(e>.02&&dep[i]>10){const v=Math.min(.5,e)*storm*dt*2;dep[i]-=v;dep[Math.min(N-1,i+8)]+=v;}}
+    else dep[i]+=rate*Math.max(0,1-dep[i]/150);
   }
-  relax();surf();
+  relax();surf(.12);
   for(const q of gusts){q.l-=dt*1.1;q.x+=q.vx*dt*.4;q.y+=q.vy*dt*.4;}gusts=gusts.filter(q=>q.l>0);
   for(const p of parts){const u=windAt(p.x,p.y),k=Math.min(1,dt*(9/(p.r+1)));p.vx+=(u[0]-p.vx)*k;p.vy+=(u[1]+60+p.r*22-p.vy)*k*.8+300*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
-    if(p.y>topAt(p.x)&&p.vy>0){if(p.ar>0)addSnow(p.x,p.ar,2);p.l=0;}
+    if(p.to){const b=p.to;if(b.dead){p.to=null;}else{p.vx+=(b.x-p.x)*50*dt;p.vy+=(b.y-p.y)*50*dt;p.l-=dt*2.2;}}
+    else if(p.y>topAt(p.x)&&p.vy>0){if(p.ar>0)addSnow(p.x,p.ar,14);p.l=0;}
     if(p.x<0||p.x>W)p.l=0;}
   parts=parts.filter(p=>p.l>0);
   for(const d of debris){
@@ -391,7 +382,7 @@ cv.addEventListener('pointerdown',e=>{
   const x=wx(mx),y=wy(my),pad=(e.pointerType==='touch'?16:6)/S;let h=null;
   for(const b of bodies)if(Math.hypot(b.x-x,b.y-y)<b.r+pad&&(!h||b.r<h.r))h=b;
   if(h)hold={b:h,ox:h.x-x,oy:h.y-y,t:T};
-  else if(y>topAt(x)-14/S){const b=ball(x,topAt(x),9,{loose:1});hold={b,gather:1,next:0,want:0,ox:0,oy:-3,x0:mx,y0:my,t:T};}
+  else if(y>topAt(x)-14/S){const b=ball(x,Math.min(y,topAt(x)-2),7);hold={b,gather:1,ox:0,oy:-3,x0:mx,y0:my,t:T};}
   else hold={wind:1};
   aim();cv.classList.add('held');
 });
@@ -419,17 +410,11 @@ function aim(dt=0){
   if(!hold||!hold.b)return;const b=hold.b;
   let x=wx(mx)+hold.ox,y=wy(my)+hold.oy;
   if(hold.gather){
-    const near=Math.hypot(mx-hold.x0,my-hold.y0)<26,age=T-hold.t;
-    /* 한 움큼 퍼서 → 꾹꾹 다지기를 반복. 손으로는 이만큼까지만, 더 키우려면 굴려야 함 */
-    if(near&&dt){
-      if(age>=hold.next&&b.r<44){hold.next=age+.52;hold.want=hold.n?b.r+lerp(9,4,b.r/44):21;hold.pat=age+.27;hold.n=(hold.n||0)+1;crunch(0);
-        if(hold.n>1)for(let i=0;i<4;i++)lump(b,rnd(-.5,3.6),b.r*rnd(.22,.36));}
-      if(b.r<hold.want){const dr=Math.min(hold.want-b.r,dt*(hold.n>1?26:70)),got=scoop(wx(mx),b.r*.9+12,1.8*b.r*dr,3);if(got>.01)setR(b,b.r+got/(1.8*b.r));}
-      if(hold.pat&&age>hold.pat){hold.pat=0;hold.sq=T;crunch(1);b.loose=Math.min(b.loose,.35);powder(b.x,b.y+b.r*.6,4,22,3,2);}   // 꾹 누르면 부스러기가 떨어짐
-    }
-    b.loose=Math.max(0,b.loose-dt*1.5);
-    if(!near&&age>.05){hold.gather=0;}
-    y=Math.min(y,topAt(x)-b.r*lerp(.1,.8,clamp(age*2,0,1)));
+    const near=Math.hypot(mx-hold.x0,my-hold.y0)<26;
+    if(near&&dt&&b.r<85){const dr=dt*lerp(46,16,b.r/85),got=scoop(wx(mx),b.r+150,1.8*b.r*dr,3);
+      if(got>.01){setR(b,b.r+got/(1.8*b.r));gatherSnd=1;for(let i=0;i<2;i++){const q=wx(mx)+rnd(-1,1)*(b.r+50);parts.push({x:q,y:topAt(q)-2,vx:rnd(-40,40),vy:-rnd(60,190),r:rnd(1.5,4),ar:0,l:.8,to:b});}}}
+    if(!near&&T-hold.t>.05)hold.gather=0;
+    y=Math.min(y,topAt(x)-b.r*.75);
   }
   hold.low=0;
   if(!hold.gather){
@@ -448,7 +433,7 @@ $('reset').onclick=e=>{const b=e.currentTarget;if(!rs){b.textContent='정말 지
 $('snd').onclick=e=>{mute=!mute;e.currentTarget.setAttribute('aria-pressed',!mute);audio();if(master)master.gain.value=mute?0:.8;};
 
 /* ───────── 소리 (전부 합성) ───────── */
-let ac=null,master,noise,rollG,mute=false,rollSnd=0,lastS=0;
+let ac=null,master,noise,rollG,mute=false,rollSnd=0,gatherSnd=0,lastS=0;
 function audio(){
   if(ac){if(ac.state==='suspended')ac.resume();return;}
   try{ac=new(window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=mute?0:.8;master.connect(ac.destination);
@@ -459,7 +444,6 @@ function audio(){
 function burst(f,q,vol,len,type='lowpass',f2){if(!ac||mute||ac.currentTime-lastS<.02)return;lastS=ac.currentTime;const t=ac.currentTime,s=ac.createBufferSource(),b=ac.createBiquadFilter(),v=ac.createGain();s.buffer=noise;b.type=type;b.Q.value=q;b.frequency.setValueAtTime(f,t);b.frequency.exponentialRampToValueAtTime(f2||f*.4,t+len);v.gain.setValueAtTime(vol,t);v.gain.exponentialRampToValueAtTime(.001,t+len);s.connect(b).connect(v).connect(master);s.start(t,rnd(1.2),len);}
 function tone(f,f2,vol,len,type='sine',at=0){if(!ac||mute)return;const t=ac.currentTime+at,o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+len);v.gain.setValueAtTime(vol,t);v.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(v).connect(master);o.start(t);o.stop(t+len);}
 const thud=(r,v)=>{const k=clamp(v/900,.05,1);burst(clamp(2600-r*18,300,2600),.7,.35*k,.09+r*.0016);if(r>38)tone(clamp(130-r*.5,42,120),32,.5*k*clamp(r/110,.2,1),.28);};
-const crunch=k=>{for(let i=0;i<4;i++)setTimeout(()=>burst(k?rnd(1500,2300):rnd(2600,3800),2.2,k?.3:.16,.05,'bandpass',k?900:2000),i*32);};   // 뽀드득
 const boom=r=>{burst(clamp(4200-r*22,700,4200),.6,clamp(.25+r*.006,.2,.8),.16+r*.003);if(r>34)tone(95,34,.5,.32);};
 const whoosh=(k=1)=>burst([900,500,220][k],1.4,[.12,.22,.45][k],[.13,.22,.42][k],'bandpass',[2600,1700,800][k]),splat=()=>{burst(1900,.7,.8,.22);tone(170,50,.5,.18);};
 const ding=n=>[523,659,784,1047,1319,1568,2093].slice(0,n+1).forEach((f,i)=>tone(f,f*.995,.13,.5,'triangle',i*.075));
@@ -478,6 +462,7 @@ const TEX=[1,2,3].map(s=>mk(320,320,(c)=>{   // 손으로 뭉친 듯한 표면
   c.putImageData(im,0,0);}));
 const SHADE=mk(320,320,c=>{let q=c.createRadialGradient(208,92,20,176,146,172);q.addColorStop(0,'#ffffffb0');q.addColorStop(.28,'#ffffff30');q.addColorStop(.55,'#6d86c833');q.addColorStop(.84,'#37508f99');q.addColorStop(1,'#263c78c4');c.fillStyle=q;c.beginPath();c.arc(160,160,150,0,7);c.fill();
   q=c.createRadialGradient(70,268,10,90,240,90);q.addColorStop(0,'#ffc79a55');q.addColorStop(1,'#ffc79a00');c.fillStyle=q;c.beginPath();c.arc(160,160,150,0,7);c.fill();});
+const DUST=mk(320,320,c=>{c.beginPath();c.arc(160,160,149,0,7);c.clip();const q=c.createRadialGradient(160,-10,20,160,20,190);q.addColorStop(0,'#fbfdff');q.addColorStop(.45,'#f6faffcc');q.addColorStop(1,'#f6faff00');c.fillStyle=q;c.fillRect(0,0,320,320);});
 const FLAKE=mk(32,32,c=>{const q=c.createRadialGradient(16,16,0,16,16,16);q.addColorStop(0,'#fff');q.addColorStop(.35,'#ffffffd0');q.addColorStop(1,'#fff0');c.fillStyle=q;c.fillRect(0,0,32,32);});
 const SPLAT=mk(400,400,c=>{c.translate(200,200);c.fillStyle='#f2f7ff';for(let i=0;i<70;i++){const a=rnd(6.28),d=rnd()**.6*105,r=rnd(14,46)*(1-d/190);c.beginPath();c.arc(Math.cos(a)*d,Math.sin(a)*d,r,0,7);c.fill();}
   for(let i=0;i<46;i++){const a=rnd(6.28),d=rnd(110,190);c.beginPath();c.arc(Math.cos(a)*d,Math.sin(a)*d,rnd(2,9),0,7);c.fill();}
@@ -505,15 +490,10 @@ function umb(c,s,col){const w=s*2.7;c.strokeStyle='#e9d9bd';c.lineWidth=s*.09;c.
 function drawBall(b){
   const X=sx(b.x),Y=sy(b.y),R=b.r*S;if(X+R<-40||X-R>VW+40||Y-R>VH+40||Y+R<-40)return;
   const D=R*2*160/150;g.save();g.translate(X,Y);
-  if(b.lumps.length){b.lumps=b.lumps.filter(l=>T-l.t<3.2);for(const l of b.lumps){const k=(T-l.t)/3.2,q=l.s*S*1.15,d=R-q*(.25+k*.9),a=l.g+b.a;g.save();g.translate(Math.cos(a)*d,Math.sin(a)*d);g.rotate(l.k+b.a);g.drawImage(TEX[b.t],-q,-q,q*2,q*2);g.rotate(-l.k-b.a);g.globalAlpha=.75;g.drawImage(SHADE,-q,-q,q*2,q*2);g.restore();}}
-  if(hold&&hold.b===b&&hold.sq){const k=Math.max(0,1-(T-hold.sq)*6);g.scale(1+k*.09,1-k*.11);}
-  if(b.loose>0){                            // 아직 안 뭉쳐진 포슬포슬한 눈
-    const L=b.loose;for(let i=0;i<13;i++){const a=i*2.4+b.t,d=R*(.3+.62*((i*.37)%1))*(1+L*.3),q=R*(.3+.22*((i*.61)%1));g.save();g.translate(Math.cos(a)*d,Math.sin(a)*d*(1-L*.25)+L*R*.12);g.rotate(a);g.drawImage(TEX[i%3],-q,-q,q*2,q*2);g.rotate(-a);g.globalAlpha=.7;g.drawImage(SHADE,-q,-q,q*2,q*2);g.restore();}
-    g.globalAlpha=1-smooth(clamp(L*1.4,0,1));}
   g.rotate(b.a);g.drawImage(TEX[b.t],-D/2,-D/2,D,D);
   for(const s of b.stuck){g.save();g.scale(S,S);g.rotate(s.g);g.translate(b.r*.93,0);g.rotate(s.k==='hat'?1.57:s.k==='scarf'?1.57:0);thing(g,s);g.restore();}
   g.rotate(-b.a);g.drawImage(SHADE,-D/2,-D/2,D,D);
-  if(b.cap>1){const c=b.cap*S;g.fillStyle='#f6faff';g.beginPath();g.moveTo(-R*.72,-R*.69);g.quadraticCurveTo(-R*.5,-R*.98-c*.7,0,-R-c);g.quadraticCurveTo(R*.5,-R*.98-c*.7,R*.72,-R*.69);g.quadraticCurveTo(R*.42,-R*.78,R*.2,-R*.86);g.quadraticCurveTo(0,-R*.82,-R*.25,-R*.86);g.quadraticCurveTo(-R*.45,-R*.76,-R*.72,-R*.69);g.fill();}
+  if(b.cap>.3){const k=clamp(b.cap/(b.r*.17),0,1);g.globalAlpha=smooth(k)*.85;g.drawImage(DUST,-D/2,-D/2,D,D);g.globalAlpha=1;}   // 윗면이 서서히 하얘질 뿐, 모양은 그대로 둥긂
   g.restore();
 }
 const back=t=>t<=0?0:t>=1?1:1+2.7*(t-1)**3+1.7*(t-1)**2;
@@ -628,7 +608,7 @@ function frame(t){
     const want=clamp(VH*.72/(hi||1)/Math.min(VH/800,VW/560),.42,1);cam.z=lerp(cam.z,want,1-Math.exp(-1.2*dt));fit();bound();}
   acc+=dt;let k=0;while(acc>=1/60&&k<3){tick(1/60);acc-=1/60;k++;}if(k===3)acc=0;
   draw(dt);
-  if(rollG){rollG.gain.setTargetAtTime(mute?0:Math.min(.3,rollSnd*.22),ac.currentTime,.05);}rollSnd*=.8;
+  if(rollG){rollG.gain.setTargetAtTime(mute?0:Math.min(.3,rollSnd*.22+gatherSnd*.12),ac.currentTime,.05);}rollSnd*=.8;gatherSnd=0;
   if((sv+=dt)>5){sv=0;save();}
 }
 addEventListener('pagehide',save);
