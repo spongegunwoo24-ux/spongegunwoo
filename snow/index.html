@@ -276,7 +276,7 @@ function afterStep(dt,heldSet){
     }
     /* 옆으로 닿으면 하나로 합쳐지고, 위에 얹으면 쌓임. 아주 작은 건 어디 닿든 붙음 */
     const lean=Math.abs(a.y-b.y)/(Math.hypot(a.x-b.x,a.y-b.y)||1),tiny=a.r<b.r*.3,g=a.grab?a:b.grab?b:null;
-    const can=!a.man&&!b.man&&!a.fragile&&!b.fragile&&!a.ghost&&!b.ghost&&(lean<.55||tiny)&&(g?g.gr.on||tiny:rv<260);
+    const can=!a.man&&!b.man&&!a.fragile&&!b.fragile&&!a.ghost&&!b.ghost&&(lean<.55||tiny)&&(g?g.gr.on&&hold&&hold.low&&T-hold.t>.3&&Math.abs(hold.tx-hold.x1)>25:rv<260);   // 집자마자 옆 눈덩이에 먹히지 않게, 실제로 밀 때만
     p.side=can?(p.side||0)+dt:0;
     if(p.side>(g?.12:.25)&&merge(a,b))continue;
     p.slow=p.on&&rv<120&&!a.grab&&!b.grab?p.slow+dt:0;
@@ -397,12 +397,14 @@ function world(dt){
 const ptr=new Map();let myZoom=0,mx=0,my=0,pinch=null,tips=1,panDir=0;const keys={};
 const hideTip=()=>{if(tips){tips=0;setTimeout(()=>$('tip').style.opacity=0,1200);}};
 cv.addEventListener('pointerdown',e=>{
+  if(e.isPrimary&&ptr.size){ptr.clear();pinch=null;release(true);}   // 손 뗌 신호를 놓쳤어도 새로 시작
   audio();try{cv.setPointerCapture(e.pointerId);}catch(_){}
   ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});mx=e.clientX;my=e.clientY;
   if(ptr.size===2){release(true);const[a,b]=[...ptr.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),z:cam.z,x:wx((a.x+b.x)/2),y:wy((a.y+b.y)/2)};return;}
   if(ptr.size>2)return;
   const x=wx(mx),y=wy(my),pad=(e.pointerType==='touch'?16:6)/S;let h=null;
-  for(const b of bodies)if(!b.into&&Math.hypot(b.x-x,b.y-y)<b.r+pad&&(!h||b.r<h.r))h=b;
+  for(const b of bodies)if(Math.hypot(b.x-x,b.y-y)<b.r+pad&&(!h||b.r<h.r))h=b;
+  if(h&&h.into)h=h.into;
   if(h)hold={b:h,ox:h.x-x,oy:h.y-y,t:T};
   else if(y>topAt(x)-14/S){const b=ball(x,Math.min(y,topAt(x)-2),7);hold={b,gather:1,ox:0,oy:-3,x0:mx,y0:my,t:T};}
   else hold={wind:1};
@@ -423,14 +425,15 @@ function release(cancel){
   hold=null;cv.classList.remove('held');
 }
 const up=e=>{if(!ptr.delete(e.pointerId))return;if(ptr.size<2)pinch=null;if(!ptr.size)release();};
-cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+for(const n of['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(n,up);
+for(const n of['touchstart','touchmove'])cv.addEventListener(n,e=>e.preventDefault(),{passive:false});   // 앱 안에서 화면 스크롤에 손길을 뺏기지 않게
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('wheel',e=>{e.preventDefault();if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)){cam.x+=(e.deltaX||e.deltaY)/S;}else{const x=wx(e.clientX),y=wy(e.clientY);myZoom=1;cam.z*=Math.exp(-clamp(e.deltaY,-80,80)*.002);fit();cam.x+=x-wx(e.clientX);cam.y+=y-wy(e.clientY);}bound();},{passive:false});
-addEventListener('keydown',e=>{keys[e.key]=1;});addEventListener('keyup',e=>{keys[e.key]=0;});addEventListener('blur',()=>{for(const k in keys)keys[k]=0;panDir=0;});
+addEventListener('keydown',e=>{keys[e.key]=1;});addEventListener('keyup',e=>{keys[e.key]=0;});addEventListener('blur',()=>{for(const k in keys)keys[k]=0;panDir=0;ptr.clear();pinch=null;release(true);});
 for(const[i,d]of[['L',-1],['R',1]]){const b=$(i);b.addEventListener('pointerdown',()=>{panDir=d;audio();});for(const e of['pointerup','pointerleave','pointercancel'])b.addEventListener(e,()=>panDir=0);b.addEventListener('click',e=>{if(!e.detail)cam.x+=d*250;});}
 function aim(dt=0){
   if(!hold||!hold.b)return;const b=hold.b;
-  let x=wx(mx)+hold.ox,y=wy(my)+hold.oy;
+  let x=wx(mx)+hold.ox,y=wy(my)+hold.oy;hold.x1??=x;
   if(hold.gather){
     const near=Math.hypot(mx-hold.x0,my-hold.y0)<26;
     if(near&&dt&&b.r<85){const dr=dt*lerp(46,16,b.r/85),got=scoop(wx(mx),b.r+150,1.8*b.r*dr,3);
@@ -598,10 +601,10 @@ function draw(dt){
   for(const s of splats){g.save();g.globalAlpha=clamp(s.l*1.6,0,.97);g.translate(s.x,s.y);g.rotate(s.a);g.drawImage(SPLAT,-s.s,-s.s,s.s*2,s.s*2);g.restore();}
 }
 /* ───────── 화면·저장·루프 ───────── */
-function fit(){const b=Math.min(VH/800,VW/560);cam.z=clamp(cam.z,Math.max(.25,VW/W/b),2.4);S=b*cam.z;}
+function fit(){if(!(cam.z>0))cam.z=1;const b=Math.min(VH/800,VW/560);cam.z=clamp(cam.z,Math.max(.25,VW/W/b),2.4);S=b*cam.z;}
 function bound(){const h=VW/S/2;cam.x=W<h*2?W/2:clamp(cam.x,h,W-h);cam.y=clamp(cam.y,-1500,0);}
-function size(){DPR=Math.min(devicePixelRatio||1,2);VW=innerWidth;VH=innerHeight;cv.width=VW*DPR;cv.height=VH*DPR;fit();bound();}
-addEventListener('resize',size);
+function size(){DPR=Math.min(devicePixelRatio||1,2);VW=cv.clientWidth||innerWidth||800;VH=cv.clientHeight||innerHeight||600;cv.width=VW*DPR;cv.height=VH*DPR;fit();bound();}
+addEventListener('resize',size);const ro=new ResizeObserver(size);ro.observe(cv);
 function save(){
   try{const id=new Map(bodies.map((b,i)=>[b,i])),ok=men.filter(m=>!m.chute);
     localStorage.setItem(KEY,JSON.stringify({b:bodies.map(b=>[+b.x.toFixed(1),+b.y.toFixed(1),+b.r.toFixed(1),+b.a.toFixed(3),b.t,b.stuck]),q:bonds.map(q=>[id.get(q.a),id.get(q.b),q.la,q.lb,q.ra]),m:ok.map(m=>({p:m.p.map(b=>id.get(b)),a0:m.a0,hat:m.hat,col:m.col,col2:m.col2,dir:m.dir,bald:m.bald})),d:Array.from(dep,v=>Math.round(v*4)/4)}));}catch(_){}
