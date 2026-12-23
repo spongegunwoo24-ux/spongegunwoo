@@ -96,6 +96,21 @@ function bond(a,b){                        // 눈끼리 얼어붙음(소결)
   const loc=(o)=>{const c=Math.cos(-o.a),s=Math.sin(-o.a),x=px-o.x,y=py-o.y;return[x*c-y*s,x*s+y*c];};
   const q={a,b,la:loc(a),lb:loc(b),ra:b.a-a.a,jx:0,jy:0,jw:0,str:0,age:0};bonds.push(q);return q;
 }
+/* 병합: 작은 쪽(a)이 큰 쪽(b)에 0.45초쯤 걸쳐 스며들고, 부피는 그대로 더해짐 */
+function merge(a,b){
+  if(a.into||b.into||a.dead||b.dead||a.man||b.man||bodies.some(x=>x.into===a))return false;
+  a.into=b;a.r0=a.r;b.tough=0;for(const q of bonds)if(q.a===a||q.b===a)q.dead=1;
+  if(hold&&hold.b===a){hold.b=b;hold.gather=0;hold.ox=b.x-wx(mx);hold.oy=b.y-wy(my);}   // 잡고 있던 눈덩이면 합쳐진 걸 계속 잡음
+  thud(a.r,260);return true;
+}
+function soak(dt){
+  for(const a of bodies){const b=a.into;if(!b||a.dead)continue;if(b.dead){a.into=null;continue;}
+    const V=a.r**3,left=V-a.r0**3*dt/.45,r=Math.cbrt(Math.max(0,left));
+    const dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)||1,py=b.r;
+    setR(b,Math.min(MAXR,Math.cbrt(b.r**3+V-r**3)));if(b.touch)b.y-=(b.r-py)*.9;      // 커진 만큼 땅 위로
+    if(r<5){a.dead=1;for(const t of a.stuck)b.stuck.push({...t,g:Math.atan2(dy,dx)-b.a+rnd(-.5,.5)});while(b.stuck.length>14)b.stuck.shift();continue;}
+    setR(a,r);const D=Math.max(0,b.r-r*.4),k=Math.min(1,dt*9);a.x+=(b.x+dx/d*D-a.x)*k;a.y+=(b.y+dy/d*D-a.y)*k;a.vx=b.vx;a.vy=b.vy;a.w=b.w;}
+}
 function island(b){const s=new Set([b]);for(const x of s)for(const q of bonds){if(q.a===x)s.add(q.b);else if(q.b===x)s.add(q.a);}return s;}
 
 /* 원-원(또는 원-고정면) 접촉 한 번 풀기. n은 b→a */
@@ -172,11 +187,12 @@ function step(dt){
     }
     for(const q of bonds)if(!q.dead)solveBond(q,h);
     for(const p of pairs.values()){
-      const{a,b}=p;if((a.ghost&&a.ghost===b.man)||(b.ghost&&b.ghost===a.man)||p.link){continue;}
+      const{a,b}=p;if(a.into||b.into||(a.ghost&&a.ghost===b.man)||(b.ghost&&b.ghost===a.man)||p.link){continue;}
       const dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)||.01,sum=a.r+b.r;
       contact(a,b,dx/d,dy/d,d-sum*(sum>40?.95:.98),.85,p,h,.22);
     }
     for(const b of bodies){
+      if(b.into){b.vx=b.into.vx;b.vy=b.into.vy;continue;}
       const n=groundHit(b);contact(b,null,n[0],n[1],n[2],.9,b.gr,h,lerp(.03,.4,b.settle));
       if(b.gr.on)b.roll+=Math.abs(b.w)*b.r*h;
       if(b.x<b.r){b.vx=Math.max(b.vx,(b.r-b.x)*8);}else if(b.x>W-b.r)b.vx=Math.min(b.vx,(W-b.r-b.x)*8);
@@ -217,7 +233,7 @@ function afterStep(dt,heldSet){
       if(a.man&&a.man!==m&&v>260&&b.by)hurt(a.man,b.by,v*b.r);
       const f=(a.grab||b.grab)?1.7:1;
       if(b.fragile&&v>TH(b)){shatter(b);if(b.r>26)cam.shake=Math.max(cam.shake,b.r*.18);}   // 큰 눈덩이에 맞은 쪽은 충격을 그대로 받음
-      else if(v>TH(a)*f&&!a.tough&&(a.r<BIG||a.fragile)){shatter(a);setR(b,Math.min(MAXR,Math.cbrt(b.r**3+a.r**3*.15)));if(v>TH(b)*1.6&&!b.tough&&b.r<BIG)shatter(b);}
+      else if(v>TH(a)*f&&!a.tough&&(a.r<BIG||a.fragile)){shatter(a);setR(b,Math.min(MAXR,Math.cbrt(b.r**3+a.r**3*(b.man?.2:.6))));if(v>TH(b)*1.6&&!b.tough&&b.r<BIG)shatter(b);}
       else{powder(x,y,Math.min(60,v*.03*(1+a.r/30)),60+v*.16,2,2.2+a.r*.02);thud(Math.min(a.r,60),v);}
     }else{
       const d=depAt(a.x);
@@ -237,7 +253,7 @@ function afterStep(dt,heldSet){
     if(b.touch)b.tough&&(b.toughT=(b.toughT||0)+dt);
     if(b.roll>1&&b.gr.on&&!(b.man&&b.settle>.5)){
       const d=Math.min(b.roll,60),x=b.x-b.gr.jt*0,half=b.r*1.3+40,mean=depAt(x);
-      if(mean>7&&b.r<MAXR&&sun<.6){const th=Math.min(mean*.4,.07*b.r+3.5),got=scoop(x,half,th*d,4);setR(b,Math.min(MAXR,Math.cbrt(b.r**3+got*b.r*1.9)));if(rnd()<d*.05)powder(x,topAt(x),1+(b.r/40|0),70,1,2.4,-b.vx*.1,-40);}
+      if(mean>7&&b.r<MAXR&&sun<.6){const th=Math.min(mean*.4,.07*b.r+3.5),got=scoop(x,half,th*d,4);setR(b,Math.min(MAXR,b.r+dt*(b.grab?60:32),Math.cbrt(b.r**3+got*b.r*1.6)));if(rnd()<d*.05)powder(x,topAt(x),1+(b.r/40|0),70,1,2.4,-b.vx*.1,-40);}
     }
     if(b.roll>0){rollSnd=Math.max(rollSnd,Math.min(1,b.roll/14)*clamp(b.r/70,.25,1));b.roll=0;}
     if(b.cap>2&&Math.abs(b.a-b.capA)>.35){powder(b.x,b.y-b.r,b.cap*1.2,50,b.cap*b.r*.5,2.6);b.cap=0;}
@@ -248,18 +264,24 @@ function afterStep(dt,heldSet){
     /* 짓눌림 */
     b.crush=b.gr.jn/(dt/SUB)/(b.m*GRAV)>90?b.crush+dt:0;if(b.crush>.15)shatter(b,.5);
   }
+  soak(dt);
   for(const p of pairs.values()){
-    let{a,b}=p;if(a.dead||b.dead||p.link||!p.on){p.slow=0;continue;}
+    let{a,b}=p;if(a.dead||b.dead||a.into||b.into||p.link||Math.hypot(a.x-b.x,a.y-b.y)>(a.r+b.r)*1.02+4){p.slow=p.side=0;continue;}
     if(b.r<a.r)[a,b]=[b,a];
     const rv=Math.hypot(a.vx-b.vx,a.vy-b.vy);
     /* 큰 눈덩이가 작은 걸 말아 먹음 */
-    if(a.r<b.r*.46&&b.r>45&&!a.grab&&!a.ghost&&Math.abs(b.w)*b.r>70&&b.touch&&!(b.man)){
+    if(a.r<b.r*(a.man?.46:.7)&&b.r>30&&!a.grab&&!a.ghost&&!a.fragile&&Math.abs(b.w)*b.r>45&&b.touch&&!b.man){
       if(a.man)dismantle(a.man,b);
-      setR(b,Math.min(MAXR,Math.cbrt(b.r**3+a.r**3)));b.stuck.push(...a.stuck);a.dead=1;powder(a.x,a.y,16,120,2,3);thud(a.r,500);continue;
+      if(merge(a,b)){powder(a.x,a.y,8,70,1,2.4);continue;}
     }
-    p.slow=rv<60&&!a.grab&&!b.grab?p.slow+dt:0;
+    /* 옆으로 닿으면 하나로 합쳐지고, 위에 얹으면 쌓임. 아주 작은 건 어디 닿든 붙음 */
+    const lean=Math.abs(a.y-b.y)/(Math.hypot(a.x-b.x,a.y-b.y)||1),tiny=a.r<b.r*.3,g=a.grab?a:b.grab?b:null;
+    const can=!a.man&&!b.man&&!a.fragile&&!b.fragile&&!a.ghost&&!b.ghost&&(lean<.55||tiny)&&(g?g.gr.on||tiny:rv<260);
+    p.side=can?(p.side||0)+dt:0;
+    if(p.side>(g?.12:.25)&&merge(a,b))continue;
+    p.slow=p.on&&rv<120&&!a.grab&&!b.grab?p.slow+dt:0;
     const up=Math.abs(a.y-b.y)/Math.hypot(a.x-b.x,a.y-b.y);
-    if(p.slow>.13&&up>.55&&!(a.man&&a.man===b.man)&&sun<.8){bond(a,b);thud(10,160);}
+    if(p.slow>.08&&up>.55&&!a.into&&!b.into&&!(a.man&&a.man===b.man)&&sun<.8){bond(a,b);thud(10,160);}
   }
   for(const q of bonds)if(q.dead&&!q.a.dead&&!q.b.dead)powder((q.a.x+q.b.x)/2,(q.a.y+q.b.y)/2,14,130,3,3);
   bonds=bonds.filter(q=>!q.dead&&!q.a.dead&&!q.b.dead);
@@ -302,7 +324,7 @@ function checkMan(m,dt){
 }
 function findMen(){
   for(const t of bodies){
-    if(t.man||t.r<11||t.still<.5)continue;
+    if(t.man||t.into||t.r<11||t.still<.5)continue;
     const ch=[t];let c=t,ext=null;
     for(;;){let n=null;for(const q of bonds){const o=q.a===c?q.b:q.b===c?q.a:null;if(!o||ch.includes(o))continue;
         if(o.y>c.y+Math.abs(o.x-c.x)*1.1&&(!n||o.y>n.y))n=o;else if(c===t&&o.y<c.y-10)n='top';if(n==='top')break;}
@@ -380,7 +402,7 @@ cv.addEventListener('pointerdown',e=>{
   if(ptr.size===2){release(true);const[a,b]=[...ptr.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),z:cam.z,x:wx((a.x+b.x)/2),y:wy((a.y+b.y)/2)};return;}
   if(ptr.size>2)return;
   const x=wx(mx),y=wy(my),pad=(e.pointerType==='touch'?16:6)/S;let h=null;
-  for(const b of bodies)if(Math.hypot(b.x-x,b.y-y)<b.r+pad&&(!h||b.r<h.r))h=b;
+  for(const b of bodies)if(!b.into&&Math.hypot(b.x-x,b.y-y)<b.r+pad&&(!h||b.r<h.r))h=b;
   if(h)hold={b:h,ox:h.x-x,oy:h.y-y,t:T};
   else if(y>topAt(x)-14/S){const b=ball(x,Math.min(y,topAt(x)-2),7);hold={b,gather:1,ox:0,oy:-3,x0:mx,y0:my,t:T};}
   else hold={wind:1};
@@ -559,7 +581,7 @@ function draw(dt){
   const day=t=>css(mix(mix(hex(t[0]),hex(t[1]),storm),hex(t[2]),sun));
   snowPath(16);g.fillStyle=day(['#a9b8e0','#9fafcf','#cfe2f4']);g.fill();
   for(const m of men)drawMan(m,true);
-  bodies.sort((a,b)=>b.r-a.r);for(const b of bodies)if(!b.man)drawBall(b);for(const m of men)for(const b of m.p)drawBall(b);
+  bodies.sort((a,b)=>b.r-a.r);for(const b of bodies)if(b.into)drawBall(b);for(const b of bodies)if(!b.man&&!b.into)drawBall(b);for(const m of men)for(const b of m.p)drawBall(b);
   for(const m of men)drawMan(m,false);
   for(const d of debris){g.save();g.globalAlpha=clamp(d.l,0,1);g.translate(sx(d.x),sy(d.y));g.scale(S,S);g.rotate(d.a);thing(g,d);g.restore();}
   /* 눈밭 */
